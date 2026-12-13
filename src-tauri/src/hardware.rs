@@ -1,11 +1,9 @@
-//! Firmware switches this BIOS answers besides the fans: the charge limit,
-//! Fn and Windows key locks, the touchpad, the power and battery LEDs, the
-//! boot animation and the GPU mode for the next boot. Method numbers and
-//! values come from the BIOS's own WMBD/WMBC dispatchers; see
-//! docs/firmware-methods.md.
+//! Hardware switches besides the fans: the charge limit, the power and
+//! battery LEDs, the boot animation and the GPU mode for the next boot come
+//! from the BIOS's own WMBD/WMBC dispatchers (docs/firmware-methods.md); the
+//! Windows key lock and the touchpad are Windows-side, see keys.rs.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +15,6 @@ pub const CHARGE_LIMITS: [u32; 3] = [60, 80, 100];
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[serde(rename_all = "camelCase")]
 pub enum Toggle {
-    FnLock,
     WinLock,
     Touchpad,
     PowerLed,
@@ -26,44 +23,15 @@ pub enum Toggle {
 }
 
 impl Toggle {
-    pub const ALL: [Toggle; 6] =
-        [Toggle::FnLock, Toggle::WinLock, Toggle::Touchpad, Toggle::PowerLed, Toggle::BatteryLed, Toggle::BootAnimation];
+    pub const FIRMWARE: [Toggle; 3] = [Toggle::PowerLed, Toggle::BatteryLed, Toggle::BootAnimation];
 
-    fn setter(self) -> &'static str {
+    /// Setter and getter; None for the switches Windows handles.
+    fn firmware(self) -> Option<(&'static str, &'static str)> {
         match self {
-            Toggle::FnLock => "SetFnKeyLockStatus",
-            Toggle::WinLock => "SetWinKeyLockStatus",
-            Toggle::Touchpad => "SetTouchPadStatus",
-            Toggle::PowerLed => "SetPwrLightDisplay",
-            Toggle::BatteryLed => "SetBatteryLightDisplay",
-            Toggle::BootAnimation => "SetPostAnimate",
-        }
-    }
-
-    /// None for the Windows key lock: the BIOS can set it but not report it.
-    fn getter(self) -> Option<&'static str> {
-        match self {
-            Toggle::FnLock => Some("getFnKeyLockStatus"),
-            Toggle::WinLock => None,
-            Toggle::Touchpad => Some("getTouchPadStatus"),
-            Toggle::PowerLed => Some("getPwrLightDisplay"),
-            Toggle::BatteryLed => Some("getBatteryLightDisplay"),
-            Toggle::BootAnimation => Some("getPostAnimate"),
-        }
-    }
-
-    /// The EC's touchpad bit means "switched off"; every other bit means "on".
-    fn raw(self, on: bool) -> u32 {
-        match self {
-            Toggle::Touchpad => u32::from(!on),
-            _ => u32::from(on),
-        }
-    }
-
-    fn from_raw(self, v: u32) -> bool {
-        match self {
-            Toggle::Touchpad => v == 0,
-            _ => v != 0,
+            Toggle::PowerLed => Some(("SetPwrLightDisplay", "getPwrLightDisplay")),
+            Toggle::BatteryLed => Some(("SetBatteryLightDisplay", "getBatteryLightDisplay")),
+            Toggle::BootAnimation => Some(("SetPostAnimate", "getPostAnimate")),
+            Toggle::WinLock | Toggle::Touchpad => None,
         }
     }
 }
@@ -125,15 +93,17 @@ pub fn write_charge_limit(wmi: &dyn GbWmi, limit: u32) -> Result<(), HwError> {
 }
 
 pub fn read_toggle(wmi: &dyn GbWmi, t: Toggle) -> Option<Result<bool, HwError>> {
-    t.getter().map(|g| wmi.get(g).map(|v| t.from_raw(v)))
+    t.firmware().map(|(_, get)| wmi.get(get).map(|v| v != 0))
 }
 
 pub fn write_toggle(wmi: &dyn GbWmi, t: Toggle, on: bool) -> Result<(), HwError> {
-    wmi.set(t.setter(), t.raw(on))?;
-    if let Some(Ok(now)) = read_toggle(wmi, t) {
-        if now != on {
-            return Err(mismatch(t.setter(), t.raw(on), t.raw(now)));
-        }
+    let Some((set, get)) = t.firmware() else {
+        return Err(HwError::Call { method: format!("{t:?}"), detail: "not a firmware switch".into() });
+    };
+    wmi.set(set, u32::from(on))?;
+    let now = wmi.get(get)?;
+    if (now != 0) != on {
+        return Err(mismatch(set, u32::from(on), now));
     }
     Ok(())
 }
@@ -151,8 +121,8 @@ pub fn write_gpu_mode(wmi: &dyn GbWmi, mode: GpuMode) -> Result<(), HwError> {
     Ok(())
 }
 
-/// Saved choices that the firmware may lose (the Windows key lock always
-/// resets at power-on) and that background ticks need.
+/// Saved choices: the charge limit the firmware may lose, and the Windows
+/// key lock, which only lasts while the app runs.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct HardwareOptions {
@@ -203,32 +173,25 @@ pub fn view(
     wmi: Option<&dyn GbWmi>,
     supported: bool,
     o: &HardwareOptions,
-    win_locked: Option<bool>,
+    touchpad: Option<bool>,
     gpu_active: Option<GpuMode>,
     battery: Option<BatteryHealth>,
 ) -> HardwareView {
-    let mut toggles = BTreeMap::new();
+    let mut toggles = BTreeMap::from([(Toggle::WinLock, o.win_lock)]);
+    if let Some(on) = touchpad {
+        toggles.insert(Toggle::Touchpad, on);
+    }
     let (mut charge_limit, mut gpu_mode) = (None, None);
     if let Some(w) = wmi.filter(|_| supported) {
         charge_limit = read_charge_limit(w).ok();
         gpu_mode = read_gpu_mode(w).ok().flatten();
-        for t in Toggle::ALL {
-            let on = match read_toggle(w, t) {
-                Some(r) => r.ok(),
-                None => Some(win_locked.unwrap_or(o.win_lock)),
-            };
-            if let Some(on) = on {
+        for t in Toggle::FIRMWARE {
+            if let Some(Ok(on)) = read_toggle(w, t) {
                 toggles.insert(t, on);
             }
         }
     }
     HardwareView { supported, charge_limit, toggles, win_lock_in_games: o.win_lock_in_games, gpu_mode, gpu_active, battery }
-}
-
-/// What the background tick last wrote for the Windows key, so it writes only on change.
-#[derive(Default)]
-pub struct HardwareCtl {
-    pub win_written: Mutex<Option<bool>>,
 }
 
 // ---- App glue -------------------------------------------------------------
@@ -238,12 +201,9 @@ use tauri::{AppHandle, Manager};
 use crate::state::AppState;
 
 /// Methods the features above need; an older install registered none of them.
-pub const SETTERS: [&str; 9] = [
+pub const SETTERS: [&str; 6] = [
     "SetChargePolicy",
     "SetChargeStop",
-    "SetFnKeyLockStatus",
-    "SetWinKeyLockStatus",
-    "SetTouchPadStatus",
     "SetPwrLightDisplay",
     "SetBatteryLightDisplay",
     "SetPostAnimate",
@@ -282,12 +242,10 @@ pub fn battery_health() -> Option<BatteryHealth> {
 pub fn current_view(app: &AppHandle) -> HardwareView {
     let st = app.state::<AppState>();
     let wmi = st.wmi().ok();
-    let win = *app.state::<HardwareCtl>().win_written.lock().unwrap();
-    view(wmi.as_deref(), supported(), &options(app), win, active_gpu(), battery_health())
+    view(wmi.as_deref(), supported(), &options(app), crate::keys::touchpad_enabled(), active_gpu(), battery_health())
 }
 
-/// Puts back what the firmware forgets: the Windows key lock always, the
-/// charge limit when something else changed it.
+/// Puts back a charge limit something else changed, and the Windows key lock.
 pub fn restore(app: &AppHandle) {
     let o = options(app);
     let Ok(wmi) = app.state::<AppState>().wmi() else { return };
@@ -302,34 +260,14 @@ pub fn restore(app: &AppHandle) {
 }
 
 /// Locks or unlocks the Windows key as games come and go. Runs on every
-/// background tick; writes only on a change.
+/// background tick; only an atomic flag changes, so it is cheap.
 pub fn tick(app: &AppHandle) {
     let o = options(app);
-    let ctl = app.state::<HardwareCtl>();
-    let written = *ctl.win_written.lock().unwrap();
-    // Nothing to do for someone who never used the lock.
-    if written.is_none() && !o.win_lock && !o.win_lock_in_games {
+    if !o.win_lock && !o.win_lock_in_games && !crate::keys::win_locked() {
         return;
     }
     let fullscreen = o.win_lock_in_games && crate::os::foreground_fullscreen();
-    let want = want_win_lock(&o, fullscreen);
-    if written == Some(want) {
-        return;
-    }
-    let Ok(wmi) = app.state::<AppState>().wmi() else { return };
-    if write_toggle(wmi.as_ref(), Toggle::WinLock, want).is_ok() {
-        *ctl.win_written.lock().unwrap() = Some(want);
-    }
-}
-
-/// Before quitting: a lock left on by a game would outlive the app.
-pub fn release(app: &AppHandle) {
-    let o = options(app);
-    if *app.state::<HardwareCtl>().win_written.lock().unwrap() == Some(true) && !o.win_lock {
-        if let Ok(wmi) = app.state::<AppState>().wmi() {
-            let _ = write_toggle(wmi.as_ref(), Toggle::WinLock, false);
-        }
-    }
+    crate::keys::set_win_lock(want_win_lock(&o, fullscreen));
 }
 
 pub fn set_charge_limit(app: &AppHandle, limit: u32) -> Result<HardwareView, String> {
@@ -340,11 +278,16 @@ pub fn set_charge_limit(app: &AppHandle, limit: u32) -> Result<HardwareView, Str
 }
 
 pub fn set_toggle(app: &AppHandle, toggle: Toggle, on: bool) -> Result<HardwareView, String> {
-    let wmi = app.state::<AppState>().wmi()?;
-    write_toggle(wmi.as_ref(), toggle, on).map_err(|e| e.to_string())?;
-    if toggle == Toggle::WinLock {
-        save(app, |o| o.win_lock = on);
-        *app.state::<HardwareCtl>().win_written.lock().unwrap() = Some(on);
+    match toggle {
+        Toggle::WinLock => {
+            save(app, |o| o.win_lock = on);
+            tick(app);
+        }
+        Toggle::Touchpad => crate::keys::set_touchpad(on)?,
+        _ => {
+            let wmi = app.state::<AppState>().wmi()?;
+            write_toggle(wmi.as_ref(), toggle, on).map_err(|e| e.to_string())?;
+        }
     }
     Ok(current_view(app))
 }
@@ -417,21 +360,21 @@ mod tests {
     }
 
     #[test]
-    fn the_touchpad_bit_is_inverted() {
+    fn lights_write_and_read_back() {
         let w = FakeWmi::default();
-        w.put("getTouchPadStatus", 1);
-        write_toggle(&w, Toggle::Touchpad, false).unwrap();
-        assert_eq!(w.calls(), vec![("SetTouchPadStatus".to_string(), 1)]);
-        w.put("getTouchPadStatus", 0);
-        assert_eq!(read_toggle(&w, Toggle::Touchpad).unwrap().unwrap(), true);
+        w.put("getPwrLightDisplay", 0);
+        write_toggle(&w, Toggle::PowerLed, false).unwrap();
+        assert_eq!(w.calls(), vec![("SetPwrLightDisplay".to_string(), 0)]);
+        assert!(write_toggle(&w, Toggle::PowerLed, true).is_err(), "fake keeps 0, so the write must not count");
     }
 
     #[test]
-    fn the_windows_key_lock_cannot_be_read() {
+    fn windows_side_switches_never_reach_the_firmware() {
         let w = FakeWmi::default();
-        assert!(read_toggle(&w, Toggle::WinLock).is_none());
-        write_toggle(&w, Toggle::WinLock, true).unwrap();
-        assert_eq!(w.calls(), vec![("SetWinKeyLockStatus".to_string(), 1)]);
+        assert!(write_toggle(&w, Toggle::WinLock, true).is_err());
+        assert!(write_toggle(&w, Toggle::Touchpad, false).is_err());
+        assert!(w.calls().is_empty());
+        assert!(read_toggle(&w, Toggle::Touchpad).is_none());
     }
 
     #[test]
@@ -460,6 +403,8 @@ mod tests {
     fn unsupported_firmware_shows_nothing() {
         let w = FakeWmi::default();
         let v = view(Some(&w), false, &HardwareOptions::default(), None, None, None);
-        assert!(v.toggles.is_empty() && v.charge_limit.is_none() && v.gpu_mode.is_none());
+        assert!(v.charge_limit.is_none() && v.gpu_mode.is_none());
+        // Only the Windows-side lock, which needs no firmware.
+        assert_eq!(v.toggles.keys().copied().collect::<Vec<_>>(), vec![Toggle::WinLock]);
     }
 }

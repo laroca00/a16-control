@@ -182,6 +182,27 @@ fn class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf[..n])
 }
 
+/// Desktop and shell surfaces. On Windows 11 the Start menu, search, task
+/// view and the notification centre are borderless windows that cover the
+/// monitor, so without this list opening Start looked like starting a game:
+/// the Windows key locked and Start could not be closed with it.
+pub fn is_shell_class(class: &str) -> bool {
+    matches!(
+        class,
+        "WorkerW"
+            | "Progman"
+            | "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "Windows.UI.Core.CoreWindow"
+            | "XamlExplorerHostIslandWindow"
+            | "MultitaskingViewFrame"
+            | "TaskSwitcherWnd"
+            | "ForegroundStaging"
+            | "TopLevelWindowForOverflowXamlIsland"
+            | "LockScreenControllerProxyWindow"
+    )
+}
+
 /// True when the foreground window covers its whole monitor, the way a game
 /// or a fullscreen video does. The desktop and shell never count.
 pub fn foreground_fullscreen() -> bool {
@@ -190,7 +211,7 @@ pub fn foreground_fullscreen() -> bool {
         if fg.is_invalid() || fg == GetShellWindow() || fg == GetDesktopWindow() {
             return false;
         }
-        if matches!(class_name(fg).as_str(), "WorkerW" | "Progman" | "Shell_TrayWnd") {
+        if is_shell_class(&class_name(fg)) {
             return false;
         }
         let mut r = RECT::default();
@@ -424,6 +445,13 @@ mod tests {
         assert!(!looks_fullscreen((-8, -8, 2568, 1608), mon, true, false));
         assert!(!looks_fullscreen(mon, mon, false, true));
         assert!(!looks_fullscreen((0, 0, 1280, 800), mon, false, false));
+    }
+
+    #[test]
+    fn start_menu_and_search_are_not_games() {
+        assert!(is_shell_class("Windows.UI.Core.CoreWindow"));
+        assert!(is_shell_class("XamlExplorerHostIslandWindow"));
+        assert!(!is_shell_class("UnityWndClass"));
     }
 
     #[test]

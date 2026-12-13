@@ -67,7 +67,7 @@ export type PowerView = {
   lastError: string | null;
 };
 
-export type Toggle = "fnLock" | "winLock" | "touchpad" | "powerLed" | "batteryLed" | "bootAnimation";
+export type Toggle = "winLock" | "touchpad" | "powerLed" | "batteryLed" | "bootAnimation";
 export type GpuMode = "hybrid" | "discrete";
 export type HardwareView = {
   /** The firmware setters are registered; false until setup runs again. */
@@ -83,6 +83,19 @@ export type HardwareView = {
   /** Capacities in mWh. */
   battery: { design: number; full: number; cycles: number | null } | null;
 };
+
+/** The on-screen display card a shortcut raises. */
+export type Osd = {
+  kind: "fan" | "power" | "keyboard";
+  title: string;
+  value: string;
+  /** 0-100 for a level bar. */
+  level: number | null;
+  active: boolean;
+  seq: number;
+};
+
+export type SystemView = { onAc: boolean | null; batteryPct: number | null };
 
 /** Error text the backend uses when the firmware interface is not set up. */
 export const SETUP_NEEDED = "setup";
@@ -127,5 +140,9 @@ export const api = {
   restartNow: () => invoke<void>("restart_now"),
   getFanCurve: () => invoke<FanCurve>("get_fan_curve"),
   setFanCurve: (curve: FanCurve) => invoke<FanCurve>("set_fan_curve", { curve }),
+  getOsd: () => invoke<Osd | null>("get_osd"),
+  getSystem: () => invoke<SystemView>("get_system"),
+  getF7Fan: () => invoke<boolean>("get_f7_fan"),
+  setF7Fan: (on: boolean) => invoke<boolean>("set_f7_fan", { on }),
   openReleasePage: (url: string) => invoke<void>("open_release_page", { url }),
 };

@@ -1,8 +1,14 @@
 /* The backlight preview is the keyboard page's one rich object: keys glow in
    the chosen colour and the glow scales with brightness. */
+/* Keys are sized from the preview's own width, so the board keeps its shape
+   at any window size instead of stretching sideways. */
 .kb-preview {
+  container-type: inline-size;
   display: grid;
   gap: 6px;
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
   padding: 16px;
   border-radius: 12px;
   background: #0a0a0b;
@@ -14,13 +20,14 @@
 
 .kb-preview__row {
   display: flex;
-  gap: 6px;
+  gap: clamp(4px, 0.9cqw, 8px);
 }
 
 .kb-preview__key {
   flex-basis: 0;
-  height: 24px;
-  border-radius: 5px;
+  /* About square for a one-unit key: a row is 15 units across. */
+  height: clamp(18px, 5.4cqw, 44px);
+  border-radius: clamp(4px, 0.8cqw, 7px);
   background: #1a1a1d;
   box-shadow:
     inset 0 -2px 0 rgb(0 0 0 / 0.4),

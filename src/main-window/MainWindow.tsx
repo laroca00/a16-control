@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { Fan, Keyboard, LayoutDashboard, Monitor, Settings, Zap } from "lucide-react";
-import type { FanMode } from "@/api";
+import { api, type FanMode, type SystemView, type Telemetry, type UiMode } from "@/api";
+import { Chip, Meter } from "@/components/dash";
 import { TitleBar } from "@/components/TitleBar";
 import { KeyboardLightNotice, SetupNotice, UnsupportedNotice, UpdateNotice } from "@/components/Notices";
 import { SidebarNav, type NavGroupData, type NavItemData } from "@/components/ui/dashboard-sidebar";
 import { useFanControl } from "@/hooks/useFanControl";
+import { useHistory } from "@/hooks/useHistory";
+import { useKeyboard } from "@/hooks/useKeyboard";
+import { usePower } from "@/hooks/usePower";
+import { useSystem } from "@/hooks/useSystem";
 import { useT, type Key } from "@/i18n";
 import { useUpdate } from "@/lib/update";
 import { cn } from "@/lib/utils";
@@ -25,6 +30,8 @@ const PAGES: { id: Page; label: Key; icon: NavItemData["icon"] }[] = [
   { id: "display", label: "navDisplay", icon: Monitor },
   { id: "settings", label: "navSettings", icon: Settings },
 ];
+
+const POWER_SHORT: Record<UiMode, Key> = { battery: "modeBattery", auto: "modeAuto", performance: "modePerformance" };
 
 const MODE_LABEL: Record<FanMode, Key> = { max: "fanMax", auto: "fanModeAuto", quiet: "fanModeQuiet", curve: "fanModeCurve" };
 
@@ -48,6 +55,46 @@ function Brand({ mode }: { mode: FanMode | null }) {
           {mode ? t(MODE_LABEL[mode]) : "–"}
         </span>
       </div>
+    </div>
+  );
+}
+
+/** The laptop and its three key readings, at the foot of the sidebar. */
+function DeviceCard({ telemetry, sys }: { telemetry: Telemetry | null; sys: SystemView | null }) {
+  const t = useT();
+  const rows = [
+    { label: t("cpu"), value: telemetry?.cpuTemp ?? null, text: telemetry ? t("tempValue", { value: telemetry.cpuTemp }) : "–", max: 100, tone: "heat" as const },
+    { label: t("gpu"), value: telemetry?.gpuTemp ?? null, text: telemetry ? t("tempValue", { value: telemetry.gpuTemp }) : "–", max: 100, tone: "heat" as const },
+    {
+      label: t("navFan"),
+      value: telemetry ? Math.round((telemetry.rpm1 + telemetry.rpm2) / 2) : null,
+      text: telemetry ? String(Math.round((telemetry.rpm1 + telemetry.rpm2) / 2)) : "–",
+      max: 6400,
+      tone: "fan" as const,
+    },
+    {
+      label: sys?.onAc ? t("onAc") : t("overviewBattery"),
+      value: sys?.batteryPct ?? null,
+      text: sys?.batteryPct != null ? t("pctValue", { value: sys.batteryPct }) : "–",
+      max: 100,
+      tone: "primary" as const,
+    },
+  ];
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border border-sidebar-border bg-background/50 p-3">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-medium">{t("device")}</span>
+        <span className="text-[11px] text-muted-foreground">{t("live")}</span>
+      </div>
+      {rows.map((r) => (
+        <div key={r.label} className="flex flex-col gap-1.5">
+          <div className="flex items-baseline justify-between text-[11px]">
+            <span className="text-muted-foreground">{r.label}</span>
+            <span className="font-mono tabular-nums">{r.text}</span>
+          </div>
+          <Meter value={r.value} max={r.max} tone={r.tone} label={r.label} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -82,12 +129,30 @@ export function MainWindow() {
   const [page, setPage] = useState<Page>("overview");
   const [collapsed, toggleSidebar] = useSidebarCollapsed();
   const control = useFanControl();
+  const history = useHistory(control.telemetry);
+  const tm = control.telemetry;
+  const { power } = usePower();
+  const [kb] = useKeyboard();
+  const sys = useSystem();
+  const [refresh, setRefresh] = useState<number | null>(null);
+  useEffect(() => {
+    api.getDisplay().then((d) => setRefresh(d.refresh)).catch(() => {});
+  }, [page]);
   const update = useUpdate({ auto: true });
   const release = update.state.status === "available" ? update.state.release : null;
 
+  const meta: Partial<Record<Page, string>> = {
+    fan: tm ? String(Math.round((tm.rpm1 + tm.rpm2) / 2)) : undefined,
+    power: power ? t(POWER_SHORT[power.mode]) : undefined,
+    keyboard: kb ? (kb.brightness > 0 ? t("pctValue", { value: kb.brightness }) : t("fanOff")) : undefined,
+    display: refresh ? t("hzValue", { value: refresh }) : undefined,
+  };
   const nav = (ids: Page[]): NavItemData[] =>
-    PAGES.filter((p) => ids.includes(p.id)).map((p) => ({ id: p.id, title: t(p.label), icon: p.icon }));
-  const groups: NavGroupData[] = [{ items: nav(["overview", "fan", "power", "keyboard", "display"]) }];
+    PAGES.filter((p) => ids.includes(p.id)).map((p) => ({ id: p.id, title: t(p.label), icon: p.icon, meta: meta[p.id] }));
+  const groups: NavGroupData[] = [
+    { heading: t("navGroupControl"), items: nav(["overview", "fan", "power"]) },
+    { heading: t("navGroupDevice"), items: nav(["keyboard", "display"]) },
+  ];
   const current = PAGES.find((p) => p.id === page)!;
 
   return (
@@ -99,10 +164,23 @@ export function MainWindow() {
         onSelect={(id) => setPage(id as Page)}
         collapsed={collapsed}
         header={<Brand mode={control.telemetry?.fanMode ?? null} />}
+        footer={<DeviceCard telemetry={tm} sys={sys} />}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <TitleBar title={t(current.label)} sidebarCollapsed={collapsed} onToggleSidebar={toggleSidebar} />
-        <main className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6">
+        <TitleBar title={t(current.label)} sidebarCollapsed={collapsed} onToggleSidebar={toggleSidebar}>
+          {tm && page !== "overview" && (
+            <>
+              <Chip tone="heat">
+                {t("cpu")} {t("tempValue", { value: tm.cpuTemp })}
+              </Chip>
+              <Chip tone="heat">
+                {t("gpu")} {t("tempValue", { value: tm.gpuTemp })}
+              </Chip>
+              <Chip tone={tm.fanMode === "max" ? "heat" : "fan"}>{t("fanSpeedNow", { value: Math.round((tm.rpm1 + tm.rpm2) / 2) })}</Chip>
+            </>
+          )}
+        </TitleBar>
+        <main className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
           {(control.needsSetup || control.unsupported || control.status?.keyboardLight || release) && (
             <div className="grid gap-2">
               {control.needsSetup && <SetupNotice />}
@@ -111,9 +189,9 @@ export function MainWindow() {
               {release && <UpdateNotice version={release.version} url={release.url} />}
             </div>
           )}
-          <div key={page} className="flex flex-1 flex-col animate-in fade-in slide-in-from-bottom-1 duration-200">
-            {page === "overview" && <Overview control={control} />}
-            {page === "fan" && <FanPage control={control} />}
+          <div key={page} className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col animate-in fade-in slide-in-from-bottom-1 duration-200">
+            {page === "overview" && <Overview control={control} history={history} onOpen={setPage} />}
+            {page === "fan" && <FanPage control={control} history={history} />}
             {page === "power" && <PowerPage />}
             {page === "keyboard" && <KeyboardPage />}
             {page === "display" && <DisplayPage />}

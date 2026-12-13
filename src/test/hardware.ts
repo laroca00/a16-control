@@ -4,7 +4,7 @@ import type { HardwareView } from "../api";
 export const hwView: HardwareView = {
   supported: true,
   chargeLimit: 100,
-  toggles: { fnLock: true, winLock: false, touchpad: true, powerLed: true, batteryLed: true, bootAnimation: true },
+  toggles: { winLock: false, touchpad: true, powerLed: true, batteryLed: true, bootAnimation: true },
   winLockInGames: false,
   gpuMode: "discrete",
   gpuActive: "discrete",

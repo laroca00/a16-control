@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type FanCurve, type Telemetry } from "@/api";
-import { FanModeSwitch } from "@/components/FanModeSwitch";
+import { FanModeTiles } from "@/components/FanModeSwitch";
 import { MaxFanButton } from "@/components/MaxFanButton";
 import { Sparkline } from "@/components/Sparkline";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
@@ -11,26 +11,18 @@ import { cn } from "@/lib/utils";
 
 type Control = ReturnType<typeof useFanControl>;
 
-// 120 samples at the 1.5 s tick is three minutes.
-const HISTORY = 120;
-
-function useHistory(telemetry: Telemetry | null): Telemetry[] {
-  const [samples, setSamples] = useState<Telemetry[]>([]);
-  useEffect(() => {
-    if (telemetry) setSamples((s) => [...s.slice(-(HISTORY - 1)), telemetry]);
-  }, [telemetry]);
-  return samples;
-}
-
 const LEGEND = { fan: "bg-chart-1", heat: "bg-chart-2", muted: "bg-chart-muted" } as const;
 
 function ChartGroup({
   title,
   series,
+  scale,
   children,
 }: {
   title: string;
   series: { label: string; tone: keyof typeof LEGEND }[];
+  /** The top of the scale, written in the chart's corner. */
+  scale: string;
   children: ReactNode;
 }) {
   return (
@@ -46,7 +38,10 @@ function ChartGroup({
           ))}
         </ul>
       </div>
-      <div className="relative min-h-24 flex-1 rounded-lg border bg-background">{children}</div>
+      <div className="chart-grid relative min-h-24 flex-1 rounded-lg border bg-background">
+        <span className="absolute top-1.5 right-2 font-mono text-[10px] text-muted-foreground/70">{scale}</span>
+        {children}
+      </div>
     </section>
   );
 }
@@ -93,41 +88,65 @@ function CurveEditor() {
   );
 }
 
-export function FanPage({ control }: { control: Control }) {
+function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-lg border bg-card px-3.5 py-3">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="font-mono text-xl leading-none font-medium tabular-nums">{value}</dd>
+      <dd className="text-[11px] text-muted-foreground">{sub}</dd>
+    </div>
+  );
+}
+
+export function FanPage({ control, history }: { control: Control; history: Telemetry[] }) {
   const t = useT();
   const { telemetry, busy, toggle } = control;
-  const history = useHistory(telemetry);
+  const current = telemetry?.fanMode ?? null;
+  const top = (pick: (s: Telemetry) => number) => (history.length ? Math.max(...history.map(pick)) : null);
+  const peakText = (v: number | null, f: (v: number) => string) => t("peak", { value: v == null ? "–" : f(v) });
+  const rpm = (v: number) => String(v);
+  const temp = (v: number) => t("tempValue", { value: v });
 
   return (
-    <div className="grid min-h-[420px] flex-1 grid-cols-[auto_minmax(0,1fr)] gap-4">
-      <Card className="items-center justify-center gap-6 p-6">
-        <MaxFanButton telemetry={telemetry} busy={busy} onToggle={toggle} />
-        <FanModeSwitch telemetry={telemetry} busy={busy} onChange={toggle} />
-        {telemetry?.fanMode === "curve" && <CurveEditor />}
-      </Card>
-      <Card className="gap-6">
-        <ChartGroup
-          title={t("fanSpeedChart")}
-          series={[
-            { label: t("fan1"), tone: "fan" },
-            { label: t("fan2"), tone: "muted" },
-          ]}
-        >
-          <Sparkline values={history.map((s) => s.rpm1)} max={6400} label={t("fan1")} tone="fan" />
-          <Sparkline values={history.map((s) => s.rpm2)} max={6400} label={t("fan2")} tone="muted" />
-        </ChartGroup>
-        <ChartGroup
-          title={t("tempChart")}
-          series={[
-            { label: t("cpu"), tone: "heat" },
-            { label: t("gpu"), tone: "muted" },
-          ]}
-        >
-          <Sparkline values={history.map((s) => s.cpuTemp)} max={100} label={t("cpu")} tone="heat" />
-          <Sparkline values={history.map((s) => s.gpuTemp)} max={100} label={t("gpu")} tone="muted" />
-        </ChartGroup>
-        <CardDescription className="text-xs">{t("fanHistory")}</CardDescription>
-      </Card>
+    <div className="flex flex-1 flex-col gap-3">
+      <dl className="grid grid-cols-4 gap-3">
+        <Stat label={t("fan1")} value={telemetry ? t("fanSpeedNow", { value: telemetry.rpm1 }) : "–"} sub={peakText(top((s) => s.rpm1), rpm)} />
+        <Stat label={t("fan2")} value={telemetry ? t("fanSpeedNow", { value: telemetry.rpm2 }) : "–"} sub={peakText(top((s) => s.rpm2), rpm)} />
+        <Stat label={t("cpu")} value={telemetry ? temp(telemetry.cpuTemp) : "–"} sub={peakText(top((s) => s.cpuTemp), temp)} />
+        <Stat label={t("gpu")} value={telemetry ? temp(telemetry.gpuTemp) : "–"} sub={peakText(top((s) => s.gpuTemp), temp)} />
+      </dl>
+      <div className="grid min-h-[420px] flex-1 grid-cols-[minmax(280px,320px)_minmax(0,1fr)] gap-3">
+        <Card className="items-center gap-5 p-5">
+          <MaxFanButton telemetry={telemetry} busy={busy} onToggle={toggle} />
+          <FanModeTiles telemetry={telemetry} busy={busy} onChange={toggle} />
+          {current === "curve" && <CurveEditor />}
+        </Card>
+        <Card className="gap-5">
+          <ChartGroup
+            title={t("fanSpeedChart")}
+            scale="6400"
+            series={[
+              { label: t("fan1"), tone: "fan" },
+              { label: t("fan2"), tone: "muted" },
+            ]}
+          >
+            <Sparkline values={history.map((s) => s.rpm1)} max={6400} label={t("fan1")} tone="fan" />
+            <Sparkline values={history.map((s) => s.rpm2)} max={6400} label={t("fan2")} tone="muted" />
+          </ChartGroup>
+          <ChartGroup
+            title={t("tempChart")}
+            scale="100°C"
+            series={[
+              { label: t("cpu"), tone: "heat" },
+              { label: t("gpu"), tone: "muted" },
+            ]}
+          >
+            <Sparkline values={history.map((s) => s.cpuTemp)} max={100} label={t("cpu")} tone="heat" />
+            <Sparkline values={history.map((s) => s.gpuTemp)} max={100} label={t("gpu")} tone="muted" />
+          </ChartGroup>
+          <CardDescription className="text-xs">{t("fanHistory")}</CardDescription>
+        </Card>
+      </div>
     </div>
   );
 }

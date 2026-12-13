@@ -118,3 +118,143 @@
     transition-duration: 0ms !important;
   }
 }
+
+/* ---------- On-screen display ---------- */
+/* Solid surface and a plain shadow: no backdrop blur, so the OSD stays cheap. */
+.osd {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 340px;
+  padding: 12px 18px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--popover);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.04) inset,
+    0 10px 28px rgb(0 0 0 / 0.45);
+  animation: osd-in 220ms var(--ease-out) both;
+}
+
+.osd--leaving {
+  animation: osd-out 180ms ease-in both;
+}
+
+.osd__icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: var(--secondary);
+  color: var(--muted-foreground);
+  transition:
+    background-color 200ms var(--ease-out),
+    color 200ms var(--ease-out);
+}
+
+.osd__icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.osd--on .osd__icon {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.osd--hot .osd__icon {
+  background: var(--chart-2);
+  color: #fff;
+}
+
+.osd__spin {
+  animation: osd-spin 900ms linear infinite;
+}
+
+.osd__dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--chart-muted);
+}
+
+.osd--on .osd__dot {
+  background: var(--primary);
+}
+
+.osd--hot .osd__dot {
+  background: var(--chart-2);
+}
+
+.osd__level {
+  position: relative;
+  width: 72px;
+  height: 6px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--secondary);
+}
+
+.osd__level > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width 200ms var(--ease-out);
+}
+
+@keyframes osd-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.98);
+  }
+}
+
+@keyframes osd-out {
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes osd-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- Dashboard ---------- */
+/* A fine scale under the meters, like the ticks on an instrument. */
+.meter {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--muted);
+}
+
+.meter > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  transition: width 700ms var(--ease-out);
+}
+
+.ticks {
+  height: 4px;
+  background-image: repeating-linear-gradient(
+    to right,
+    rgb(255 255 255 / 0.14) 0 1px,
+    transparent 1px calc(10% - 0.1px)
+  );
+}
+
+/* Faint horizontal guides behind the history charts. */
+.chart-grid {
+  background-image: linear-gradient(to bottom, rgb(255 255 255 / 0.05) 1px, transparent 1px);
+  background-size: 100% 25%;
+}

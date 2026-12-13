@@ -1,16 +1,17 @@
 //! Global shortcuts. They work from anywhere, a game included, so each one
-//! answers with a short notification instead of a window.
+//! answers with the on-screen display instead of a window.
 //!
 //! Ctrl+Up / Ctrl+Down   keyboard brightness
 //! Ctrl+Alt+F            Max Fan on or off
 //! Ctrl+Alt+P            next power mode
+//! F7                    Max Fan on or off, when the setting is on
 
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 use crate::commands::lang;
 use crate::fan::FanMode;
-use crate::monitor::notify;
+use crate::osd::{self, OsdKind};
 use crate::power::UiMode;
 use crate::state::AppState;
 
@@ -28,7 +29,15 @@ pub const BINDINGS: [(Modifiers, Code, Action); 4] = [
     (Modifiers::CONTROL.union(Modifiers::ALT), Code::KeyP, Action::NextPowerMode),
 ];
 
+/// The fan key's F7, registered only while the setting asks for it.
+fn f7() -> Shortcut {
+    Shortcut::new(None, Code::F7)
+}
+
 pub fn action_for(shortcut: &Shortcut) -> Option<Action> {
+    if shortcut.mods.is_empty() && shortcut.key == Code::F7 {
+        return Some(Action::ToggleFan);
+    }
     BINDINGS
         .iter()
         .find(|(mods, code, _)| shortcut.mods == *mods && shortcut.key == *code)
@@ -59,23 +68,35 @@ fn run(app: &AppHandle, action: Action) {
     let tr = lang(app) == "tr";
     match action {
         Action::Brightness { raise } => {
-            crate::keyboard_ctl::update(app, |s, _| s.brightness = crate::keyboard::step_brightness(s.brightness, raise));
+            let view = crate::keyboard_ctl::update(app, |s, _| {
+                s.brightness = crate::keyboard::step_brightness(s.brightness, raise)
+            });
+            let title = if tr { "Klavye ışığı" } else { "Keyboard light" };
+            let value = if view.brightness == 0 {
+                (if tr { "Kapalı" } else { "Off" }).to_string()
+            } else if tr {
+                format!("%{}", view.brightness)
+            } else {
+                format!("{}%", view.brightness)
+            };
+            osd::show(app, OsdKind::Keyboard, title, &value, Some(view.brightness), view.brightness > 0);
         }
         Action::ToggleFan => {
-            let body = match (crate::tray::toggle_fan(app), tr) {
-                (Some(FanMode::Max), true) => "Fanlar tam devirde.",
-                (Some(FanMode::Max), false) => "Fans at full speed.",
-                (Some(_), true) => "Fan hızını yeniden firmware ayarlıyor.",
-                (Some(_), false) => "The firmware sets the fan speed again.",
-                (None, true) => "Fanlara şu an ulaşılamıyor.",
-                (None, false) => "The fans cannot be reached right now.",
+            let (value, active) = match (crate::tray::toggle_fan(app), tr) {
+                (Some(FanMode::Max), true) => ("Açık", true),
+                (Some(FanMode::Max), false) => ("On", true),
+                (Some(_), true) => ("Kapalı", false),
+                (Some(_), false) => ("Off", false),
+                (None, true) => ("Fanlara ulaşılamıyor", false),
+                (None, false) => ("Fans unreachable", false),
             };
-            notify(app, "Max Fan", body);
+            osd::show(app, OsdKind::Fan, "Max Fan", value, None, active);
         }
         Action::NextPowerMode => {
             let next = next_mode(app.state::<AppState>().power.lock().unwrap().controller.mode());
             crate::tray::set_mode_from_tray(app, next);
-            notify(app, if tr { "Güç modu" } else { "Power mode" }, mode_name(tr, next));
+            let title = if tr { "Güç modu" } else { "Power mode" };
+            osd::show(app, OsdKind::Power, title, mode_name(tr, next), None, next == UiMode::Performance);
         }
     }
 }
@@ -102,6 +123,20 @@ pub fn register(app: &AppHandle) {
             eprintln!("shortcut {mods:?}+{code:?} unavailable: {e}");
         }
     }
+    if app.state::<AppState>().config.lock().unwrap().f7_fan {
+        let _ = set_f7(app, true);
+    }
+}
+
+/// Claims or releases F7 for Max Fan.
+pub fn set_f7(app: &AppHandle, on: bool) -> Result<(), String> {
+    let gs = app.global_shortcut();
+    let registered = gs.is_registered(f7());
+    match (on, registered) {
+        (true, false) => gs.register(f7()).map_err(|e| e.to_string()),
+        (false, true) => gs.unregister(f7()).map_err(|e| e.to_string()),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -116,6 +151,8 @@ mod tests {
         assert_eq!(action_for(&up), Some(Action::Brightness { raise: true }));
         let other = Shortcut::new(Some(Modifiers::CONTROL), Code::KeyF);
         assert_eq!(action_for(&other), None);
+        assert_eq!(action_for(&f7()), Some(Action::ToggleFan));
+        assert_eq!(action_for(&Shortcut::new(Some(Modifiers::SHIFT), Code::F7)), None);
     }
 
     #[test]

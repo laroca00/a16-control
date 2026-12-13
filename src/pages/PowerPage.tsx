@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, type AbOptions, type AfterburnerView, type BatteryView, type GpuView, type PowerOptions } from "@/api";
 import { ChargeSection, useHardware } from "@/components/HardwareSections";
-import { ModeSwitch } from "@/components/ModeSwitch";
+import { ModeTile, Panel } from "@/components/dash";
 import { Button } from "@/components/ui/button";
 import { Stat } from "@/components/ui/card";
 import { Section, Sections } from "@/components/ui/section";
 import { SwitchRow } from "@/components/ui/switch";
 import { usePower } from "@/hooks/usePower";
+import { Gauge, Leaf, Rocket, Zap } from "lucide-react";
+import type { UiMode } from "@/api";
 import { useT, type Key } from "@/i18n";
 
 const LIMITS: { key: "fppt" | "sppt" | "spl"; label: Key }[] = [
@@ -20,6 +22,21 @@ const OPTIONS: { key: keyof PowerOptions; label: Key }[] = [
   { key: "acdcSwitch", label: "optAcdc" },
   { key: "autoGame", label: "optGame" },
 ];
+
+const MODES: { id: UiMode; label: Key; hint: Key; icon: typeof Leaf }[] = [
+  { id: "battery", label: "modeBattery", hint: "reasonUserBattery", icon: Leaf },
+  { id: "auto", label: "modeAuto", hint: "modeAutoHint", icon: Gauge },
+  { id: "performance", label: "modePerformance", hint: "reasonUserPerformance", icon: Rocket },
+];
+
+const REASONS: Record<string, Key> = {
+  userBattery: "reasonUserBattery",
+  userPerformance: "reasonUserPerformance",
+  autoAc: "reasonAutoAc",
+  autoDc: "reasonAutoDc",
+  autoLowBattery: "reasonAutoLowBattery",
+  autoGame: "reasonAutoGame",
+};
 
 const errorText = "text-[13px] text-destructive-foreground";
 
@@ -56,22 +73,38 @@ export function PowerPage() {
   const gpuLine = gpu?.state === "d0" ? t("gpuAwake") : gpu?.state === "d3" ? t("gpuAsleep") : t("gpuUnknown");
 
   return (
-    <Sections>
-      <Section title={t("modeLabel")}>
-        <ModeSwitch power={power} onChange={setMode} size="large" />
+    <div className="flex flex-col gap-3">
+      <Panel
+        icon={Zap}
+        title={t("modeLabel")}
+        aside={power?.reason && <span className="text-xs text-muted-foreground">{t(REASONS[power.reason])}</span>}
+      >
+        <div role="radiogroup" aria-label={t("modeLabel")} className="grid grid-cols-3 gap-2">
+          {MODES.map((m) => (
+            <ModeTile
+              key={m.id}
+              icon={m.icon}
+              label={t(m.label)}
+              hint={t(m.hint)}
+              on={power?.mode === m.id}
+              disabled={!power}
+              onClick={() => power?.mode !== m.id && setMode(m.id)}
+            />
+          ))}
+        </div>
         {power?.lastError && <p className={errorText}>{t("powerFailed", { error: power.lastError })}</p>}
-      </Section>
-
-      {power?.limits && (
-        <Section title={t("powerLimits")} description={t("powerLimitsBody")}>
-          <dl className="grid w-full grid-cols-3 gap-2">
-            {LIMITS.map((l) => (
-              <Stat key={l.key} label={t(l.label)} value={t("wattValue", { value: Math.round(power.limits![l.key] / 1000) })} />
-            ))}
-          </dl>
-        </Section>
-      )}
-
+        {power?.limits && (
+          <div className="flex flex-col gap-2 border-t pt-3">
+            <p className="text-xs text-muted-foreground">{t("powerLimitsBody")}</p>
+            <dl className="grid w-full grid-cols-3 gap-2">
+              {LIMITS.map((l) => (
+                <Stat key={l.key} label={t(l.label)} value={t("wattValue", { value: Math.round(power.limits![l.key] / 1000) })} />
+              ))}
+            </dl>
+          </div>
+        )}
+      </Panel>
+    <Sections>
       <Section title={t("powerSwitching")}>
         {OPTIONS.map((o) => (
           <SwitchRow
@@ -187,5 +220,6 @@ export function PowerPage() {
         </Section>
       )}
     </Sections>
+    </div>
   );
 }

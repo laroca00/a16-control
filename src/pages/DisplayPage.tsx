@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, type DisplayView } from "@/api";
-import { GpuModeSection } from "@/components/HardwareSections";
+import { Cpu, Monitor, Sun } from "lucide-react";
+import { Figure, Meter, Panel } from "@/components/dash";
+import { GpuModeSection, useHardware } from "@/components/HardwareSections";
 import { Button } from "@/components/ui/button";
 import { Section, Sections } from "@/components/ui/section";
 import { Segmented } from "@/components/ui/segmented";
@@ -24,6 +26,10 @@ export function DisplayPage() {
     };
   }, []);
 
+  const { hw } = useHardware();
+  const bright = draft ?? d?.brightness ?? null;
+  const topRate = d && d.rates.length ? Math.max(...d.rates) : null;
+
   const run = (p: Promise<DisplayView>) => p.then(setD).catch(() => {});
 
   const commitBrightness = () => {
@@ -35,6 +41,21 @@ export function DisplayPage() {
   };
 
   return (
+    <div className="flex flex-col gap-3">
+      <div className="grid grid-cols-3 gap-3" aria-hidden="true">
+        <Panel icon={Sun} title={t("dispBrightness")}>
+          <Figure value={bright ?? "–"} unit="%" />
+          <Meter value={bright} max={100} tone="primary" label={t("dispBrightness")} />
+        </Panel>
+        <Panel icon={Monitor} title={t("dispRefresh")}>
+          <Figure value={d?.refresh ?? "–"} unit="Hz" />
+          <Meter value={d?.refresh ?? null} max={topRate ?? 1} tone="fan" label={t("dispRefresh")} />
+        </Panel>
+        <Panel icon={Cpu} title={t("gpuModeTitle")}>
+          <Figure value={hw?.gpuActive ? t(hw.gpuActive === "discrete" ? "gpuDiscrete" : "gpuHybrid") : "–"} className="font-sans text-xl" />
+          <span className="text-xs text-muted-foreground">{hw?.gpuMode && hw.gpuMode !== hw.gpuActive ? t("gpuRestartNeeded") : " "}</span>
+        </Panel>
+      </div>
     <Sections>
       <Section title={t("dispBrightness")}>
         <Slider
@@ -70,5 +91,6 @@ export function DisplayPage() {
         </Button>
       </Section>
     </Sections>
+    </div>
   );
 }

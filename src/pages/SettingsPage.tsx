@@ -47,6 +47,33 @@ function Keys({ keys }: { keys: string[] }) {
   );
 }
 
+/** F7 for Max Fan: off until asked, because it takes F7 from every app. */
+function F7Row() {
+  const t = useT();
+  const [on, setOn] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.getF7Fan().then(setOn).catch(() => {});
+  }, []);
+
+  return (
+    <div className="flex w-full flex-col gap-1.5 border-t pt-3">
+      <SwitchRow
+        label={t("shortcutF7")}
+        checked={on ?? false}
+        disabled={on === null}
+        onCheckedChange={(v) => {
+          setError(null);
+          api.setF7Fan(v).then(setOn).catch((e) => setError(String(e)));
+        }}
+      />
+      <p className="text-xs text-muted-foreground">{t("shortcutF7Body")}</p>
+      {error && <p className="text-[13px] text-destructive-foreground">{t("errorGeneric", { error })}</p>}
+    </div>
+  );
+}
+
 function AlertSection() {
   const t = useT();
   const [alerts, setAlerts] = useState<AlertOptions | null>(null);
@@ -150,6 +177,7 @@ export function SettingsPage({ status }: { status: SetupStatus | null }) {
             </li>
           ))}
         </ul>
+        <F7Row />
       </Section>
 
       <UpdateSection />

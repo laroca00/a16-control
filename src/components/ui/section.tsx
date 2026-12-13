@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-/** A settings page: sections stacked and divided by hairlines. */
+/** A settings page: sections stacked on one card and divided by hairlines. */
 export function Sections({ children }: { children: ReactNode }) {
-  return <div className="flex w-full max-w-4xl flex-col">{children}</div>;
+  return <div className="flex w-full flex-col rounded-xl border bg-card px-6 py-1">{children}</div>;
 }
 
 /** One settings section: what it is on the left, its controls on the right. */
@@ -23,7 +23,7 @@ export function Section({
   return (
     <section
       className={cn(
-        "grid grid-cols-[minmax(160px,224px)_minmax(0,1fr)] gap-x-8 border-b py-6 first:pt-0 last:border-b-0",
+        "grid grid-cols-[minmax(160px,240px)_minmax(0,1fr)] gap-x-8 border-b py-5 last:border-b-0",
         className,
       )}
     >

@@ -16,9 +16,9 @@ Setter and getter IDs match, except that a few exist on only one side.
 | 135 | SetPwrLightDisplay | getPwrLightDisplay | `PLED` (inverted in ACPI) | 1 on, 0 off | write and read back |
 | 136 | SetBatteryLightDisplay | getBatteryLightDisplay | `BLED` (inverted in ACPI) | 1 on, 0 off | write and read back |
 | 163 | SetPostAnimate | getPostAnimate | CMOS `0xD1` | 1 on, 0 off | read only |
-| 201 | SetFnKeyLockStatus | getFnKeyLockStatus | `FNKS` (1 bit) | 1 locked | write and read back |
-| 202 | SetTouchPadStatus | getTouchPadStatus | `PSON` (1 bit) | 0 touchpad on, 1 off (inferred: reads 0 while the touchpad works) | read only |
-| 203 | SetWinKeyLockStatus | none | `WINK` (1 bit) | 1 locked | not yet |
+| 201 | SetFnKeyLockStatus | getFnKeyLockStatus | `FNKS` (1 bit) | 1 locked | the bit reads back, but Fn lock does not change |
+| 202 | SetTouchPadStatus | getTouchPadStatus | `PSON` (1 bit) | | writing it does not switch the touchpad |
+| 203 | SetWinKeyLockStatus | none | `WINK` (1 bit) | | writing it does not lock the Windows key |
 | 230 | SetPEG2orSG2 | GetPEG2orSG2 | CMOS `0xD0` (getter masks 0x7F) | 0 hybrid, 1 dGPU only (reads 1 while NVIDIA drives the panel) | read only |
 | 97 | none | GetBatteryHealth | `BHEA` | reads 0 on this unit | |
 | 241–243 | SetApuParameter3..1 | none | `ECPT` | **milliwatts**: the BIOS divides by 1000 and writes watts to the EC | |
@@ -32,7 +32,12 @@ Notes
 - The GPU mode is a CMOS byte the BIOS reads at power-on; a change needs a
   restart. Which mode is active is read from the adapter that drives the
   primary display.
-- The Windows key lock has no getter, so GiENEMY keeps its own copy and writes
-  it again at start-up.
+- `FNKS`, `PSON` and `WINK` are only status bits: nothing in ACPI reads them,
+  and writing them changes nothing on the A16. Gigabyte Control Center does
+  the work in Windows, and so does GiENEMY: the touchpad through Windows' own
+  toggle chord Ctrl+Win+F24 (state in
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\PrecisionTouchPad\Status`,
+  value `Enabled`), the Windows
+  key through a low-level keyboard hook. Fn lock stays with the keyboard.
 - Battery health comes from Windows (`BatteryStaticData`,
   `BatteryFullChargedCapacity`, `BatteryCycleCount` in `root\WMI`), not `BHEA`.

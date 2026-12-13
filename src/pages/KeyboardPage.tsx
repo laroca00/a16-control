@@ -1,6 +1,6 @@
-import { useEffect, useState, type CSSProperties } from "react";
-import { listen } from "@tauri-apps/api/event";
+import type { CSSProperties } from "react";
 import { api, type KeyboardView, type Rgb } from "@/api";
+import { useKeyboard } from "@/hooks/useKeyboard";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Slider } from "@/components/ui/slider";
@@ -37,23 +37,6 @@ const swatch =
   "relative size-8 cursor-pointer rounded-full p-0 ring-1 ring-white/20 ring-inset transition-shadow hover:ring-white/50";
 // A gap in the card colour, then the gilt ring that marks the chosen colour.
 const swatchOn = "shadow-[0_0_0_3px_var(--card),0_0_0_4px_var(--primary)]";
-
-function useKeyboard() {
-  const [kb, setKb] = useState<KeyboardView | null>(null);
-  useEffect(() => {
-    let alive = true;
-    api
-      .getKeyboard()
-      .then((k) => alive && setKb(k))
-      .catch(() => {});
-    const un = listen<KeyboardView>("keyboard", (e) => setKb(e.payload));
-    return () => {
-      alive = false;
-      void un.then((f) => f());
-    };
-  }, []);
-  return [kb, setKb] as const;
-}
 
 export function KeyboardPage() {
   const t = useT();

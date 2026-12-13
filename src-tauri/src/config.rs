@@ -33,6 +33,9 @@ pub struct Config {
     pub hardware: HardwareOptions,
     /// Thresholds for the Curve fan mode.
     pub fan_curve: FanCurve,
+    /// F7 alone turns Max Fan on or off. The laptop's fan key sends F7 in one
+    /// Fn lock state; off by default because F7 then stops reaching apps.
+    pub f7_fan: bool,
 }
 
 impl Default for Config {
@@ -55,6 +58,7 @@ impl Default for Config {
             alerts: AlertOptions::default(),
             hardware: HardwareOptions::default(),
             fan_curve: FanCurve::default(),
+            f7_fan: false,
         }
     }
 }

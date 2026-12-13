@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Minus, PanelLeftClose, PanelLeftOpen, Square, X } from "lucide-react";
 import { useT } from "@/i18n";
@@ -11,10 +12,12 @@ type Props = {
   /** Shows the sidebar toggle when given. */
   sidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
+  /** Live readings shown before the window buttons. */
+  children?: ReactNode;
 };
 
 /** Replaces the Windows caption: sidebar toggle and page name on the left, window buttons on the right. */
-export function TitleBar({ title, sidebarCollapsed, onToggleSidebar }: Props) {
+export function TitleBar({ title, sidebarCollapsed, onToggleSidebar, children }: Props) {
   const t = useT();
   const win = getCurrentWindow();
   return (
@@ -38,7 +41,12 @@ export function TitleBar({ title, sidebarCollapsed, onToggleSidebar }: Props) {
           </h1>
         )}
       </div>
-      <div className="flex gap-0.5">
+      <div className="flex items-center gap-0.5">
+        {children && (
+          <div className="mr-3 hidden items-center gap-1.5 sm:flex" data-tauri-drag-region>
+            {children}
+          </div>
+        )}
         <button type="button" className={button} aria-label={t("winMinimize")} onClick={() => win.minimize()}>
           <Minus strokeWidth={1.5} aria-hidden="true" />
         </button>

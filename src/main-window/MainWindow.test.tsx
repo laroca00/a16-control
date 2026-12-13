@@ -25,6 +25,10 @@ vi.mock("../api", async (orig) => {
         Promise.resolve({ rpm1: 4400, rpm2: 4900, cpuTemp: 70, gpuTemp: 60, cpuDuty: 50, gpuDuty: 50, fanMode: "auto" }),
       ),
       setFan: vi.fn(),
+      getDisplay: vi.fn(() => Promise.resolve({ brightness: 60, refresh: 165, rates: [60, 165], screenOff: false })),
+      getSystem: vi.fn(() => Promise.resolve({ onAc: true, batteryPct: 84 })),
+      getF7Fan: vi.fn(() => Promise.resolve(false)),
+      setF7Fan: vi.fn((on: boolean) => Promise.resolve(on)),
       getPower: vi.fn(() =>
         Promise.resolve({
           mode: "auto",
@@ -97,4 +101,22 @@ test("heat warning settings reach the backend", async () => {
   expect(api.setAlerts).toHaveBeenCalledWith({ enabled: true, temp: 90, maxFan: true });
   await userEvent.click(screen.getByRole("radio", { name: "95°C" }));
   expect(api.setAlerts).toHaveBeenLastCalledWith({ enabled: true, temp: 95, maxFan: true });
+});
+
+test("overview shows live readings and quick settings", async () => {
+  renderMain();
+  expect(await screen.findByText("Hızlı ayarlar")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: /Windows tuşu/ })).toHaveAttribute("aria-pressed", "false");
+  await userEvent.click(screen.getAllByRole("button", { name: "Ayrıntılar" })[0]);
+  expect(screen.getByRole("heading", { level: 1, name: "Fan" })).toBeInTheDocument();
+});
+
+test("F7 for Max Fan is off until switched on", async () => {
+  renderMain();
+  await userEvent.click(screen.getByRole("button", { name: "Ayarlar" }));
+  const f7 = await screen.findByRole("switch", { name: "F7 Max Fan'ı açıp kapatsın" });
+  await vi.waitFor(() => expect(f7).toBeEnabled());
+  expect(f7).toHaveAttribute("aria-checked", "false");
+  await userEvent.click(f7);
+  expect(api.setF7Fan).toHaveBeenCalledWith(true);
 });

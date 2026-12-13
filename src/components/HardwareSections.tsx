@@ -103,7 +103,6 @@ export function ChargeSection({ hardware }: { hardware: Hardware }) {
 
 const LOCKS: { id: Toggle; label: Key }[] = [
   { id: "winLock", label: "toggleWinLock" },
-  { id: "fnLock", label: "toggleFnLock" },
   { id: "touchpad", label: "toggleTouchpad" },
 ];
 
@@ -122,6 +121,7 @@ export function LocksPanel({ hardware }: { hardware: Hardware }) {
         onCheckedChange={(on) => run(api.setWinLockInGames(on))}
       />
       <ToggleRows hardware={hardware} toggles={LOCKS.slice(1)} />
+      <p className="text-xs text-muted-foreground">{t("locksBody")}</p>
       {error && <p className={errorText}>{t("errorGeneric", { error })}</p>}
     </div>
   );

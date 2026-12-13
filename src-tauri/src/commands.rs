@@ -291,6 +291,21 @@ pub fn set_alerts(state: State<'_, AppState>, options: AlertOptions) -> Result<A
     Ok(options)
 }
 
+#[tauri::command]
+pub fn get_f7_fan(state: State<'_, AppState>) -> bool {
+    state.config.lock().unwrap().f7_fan
+}
+
+#[tauri::command]
+pub fn set_f7_fan(app: AppHandle, on: bool) -> Result<bool, String> {
+    crate::shortcuts::set_f7(&app, on)?;
+    let st = app.state::<AppState>();
+    let mut cfg = st.config.lock().unwrap();
+    cfg.f7_fan = on;
+    config::save(&cfg)?;
+    Ok(on)
+}
+
 /// Only pages of this project's releases may be opened.
 pub const RELEASES_URL: &str = "https://github.com/laroca00/a16-control/releases/";
 
@@ -372,6 +387,25 @@ pub fn quit_app(app: AppHandle) {
     tray::quit(&app);
 }
 
+#[tauri::command]
+pub fn get_osd(app: AppHandle) -> Option<crate::osd::Osd> {
+    crate::osd::current(&app)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemView {
+    on_ac: Option<bool>,
+    battery_pct: Option<u8>,
+}
+
+/// Power source and charge for the dashboard's status strip.
+#[tauri::command]
+pub fn get_system() -> SystemView {
+    let (on_ac, battery_pct) = crate::os::power_status();
+    SystemView { on_ac, battery_pct }
+}
+
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         get_setup_status,
@@ -412,6 +446,10 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         restart_now,
         get_fan_curve,
         set_fan_curve,
+        get_osd,
+        get_system,
+        get_f7_fan,
+        set_f7_fan,
         open_main,
         quit_app
     ]

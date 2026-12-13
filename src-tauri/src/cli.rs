@@ -16,7 +16,7 @@ use crate::telemetry;
 pub fn is_cli(args: &[String]) -> bool {
     matches!(
         args.get(1).map(String::as_str),
-        Some("--probe" | "--fan" | "--fan-steps" | "--fan-whisper" | "--power" | "--hw" | "--install" | "--uninstall")
+        Some("--probe" | "--keys" | "--fan" | "--fan-steps" | "--fan-whisper" | "--power" | "--hw" | "--install" | "--uninstall")
     )
 }
 
@@ -52,6 +52,15 @@ pub fn run(args: &[String], elevated: bool) -> i32 {
             }
         };
     }
+    if cmd == Some("--keys") {
+        return match crate::keys::log_keys(std::time::Duration::from_secs(30)) {
+            Ok(()) => 0,
+            Err(e) => {
+                eprintln!("error: {e}");
+                1
+            }
+        };
+    }
     match execute(args) {
         Ok(out) => {
             println!("{out}");
@@ -73,7 +82,7 @@ fn execute(args: &[String]) -> Result<String, String> {
                 Some(&wmi),
                 crate::hardware::supported(),
                 &crate::config::load().hardware,
-                None,
+                crate::keys::touchpad_enabled(),
                 crate::hardware::active_gpu(),
                 crate::hardware::battery_health(),
             );

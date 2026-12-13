@@ -10,10 +10,12 @@ pub mod fan;
 pub mod gpu;
 pub mod hardware;
 pub mod hw;
+pub mod keys;
 pub mod keyboard;
 pub mod keyboard_ctl;
 pub mod monitor;
 pub mod os;
+pub mod osd;
 pub mod power;
 pub mod setup;
 pub mod shortcuts;
@@ -59,7 +61,7 @@ pub fn run(needs_setup: bool, tray_start: bool) {
         .manage(gpu::GpuCtl::new())
         .manage(battery_ctl::BatteryCtl::default())
         .manage(monitor::Monitor::default())
-        .manage(hardware::HardwareCtl::default())
+        .manage(osd::OsdState::default())
         .invoke_handler(commands::handler())
         .on_window_event(|window, event| match (window.label(), event) {
             ("panel", WindowEvent::Focused(false)) => tray::panel_blurred(window.app_handle()),
